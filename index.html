@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Cronometro e Timer online</title>
+<meta name="theme-color" content="#ffffff">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:#f8f9fa; color:#202124; font-family:Roboto,Arial,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  .topbar { background:#fff; border-bottom:1px solid #dadce0; padding:14px 20px; display:flex; align-items:center; gap:10px; }
+  .topbar .dot { width:26px; height:26px; border-radius:50%; border:3px solid #1a73e8; border-top-color:#dadce0; }
+  .topbar .name { font-size:18px; color:#202124; }
+  .tabs { background:#fff; display:flex; border-bottom:1px solid #dadce0; }
+  .tab { flex:1; text-align:center; padding:12px 0 10px; font-size:14px; font-weight:500; letter-spacing:.4px; color:#5f6368; cursor:pointer; border-bottom:2px solid transparent; text-transform:uppercase; }
+  .tab.active { color:#1a73e8; border-bottom-color:#1a73e8; }
+  .wrap { max-width:560px; margin:0 auto; padding:20px 16px 40px; }
+  .card { background:#fff; border:1px solid #dadce0; border-radius:8px; box-shadow:0 1px 2px rgba(60,64,67,.15); padding:24px 20px; }
+  .screen { display:none; }
+  .screen.active { display:block; }
+  .bigtime { font-size:56px; font-weight:300; text-align:center; color:#202124; font-variant-numeric:tabular-nums; margin:10px 0 4px; }
+  .laps { margin-top:14px; border-top:1px solid #e8eaed; }
+  .lap-row { display:flex; justify-content:space-between; padding:9px 2px; border-bottom:1px solid #e8eaed; font-size:15px; color:#3c4043; font-variant-numeric:tabular-nums; }
+  .lap-row .ln { color:#5f6368; }
+  .btnrow { display:flex; gap:12px; justify-content:center; margin-top:20px; flex-wrap:wrap; }
+  button { font-family:inherit; font-size:14px; font-weight:500; letter-spacing:.4px; border-radius:20px; padding:10px 22px; cursor:pointer; border:1px solid #dadce0; background:#fff; color:#1a73e8; text-transform:uppercase; }
+  button.primary { background:#1a73e8; border-color:#1a73e8; color:#fff; }
+  button.warn { color:#d93025; }
+  button:disabled { opacity:.45; cursor:default; }
+  .pickrow { display:flex; gap:10px; justify-content:center; align-items:flex-end; margin:8px 0 2px; }
+  .pick { text-align:center; }
+  .pick label { display:block; font-size:12px; color:#5f6368; margin-bottom:6px; text-transform:uppercase; letter-spacing:.4px; }
+  .pick select { font-size:22px; padding:8px 6px; border:1px solid #dadce0; border-radius:6px; background:#fff; color:#202124; font-variant-numeric:tabular-nums; }
+  .sep { font-size:22px; padding-bottom:8px; color:#5f6368; }
+  .err { color:#d93025; font-size:14px; text-align:center; min-height:18px; margin-top:12px; }
+  .note { text-align:center; color:#80868b; font-size:12px; margin-top:22px; }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="dot"></div><div class="name">Cronometro e Timer</div></div>
+<div class="tabs">
+  <div class="tab active" id="tabSw">Cronometro</div>
+  <div class="tab" id="tabTm">Timer</div>
+</div>
+
+<div class="wrap">
+  <!-- CRONOMETRO -->
+  <div class="screen active" id="screen-sw">
+    <div class="card">
+      <div class="bigtime" id="swTime">00:00,00</div>
+      <div class="btnrow">
+        <button id="swLeft" disabled>Giro</button>
+        <button id="swRight" class="primary">Avvia</button>
+      </div>
+      <div class="laps" id="lapList"></div>
+    </div>
+  </div>
+
+  <!-- TIMER -->
+  <div class="screen" id="screen-tm">
+    <div class="card">
+      <div id="tmPicker">
+        <div class="pickrow">
+          <div class="pick"><label>Ore</label><select id="tmH"></select></div>
+          <div class="sep">:</div>
+          <div class="pick"><label>Minuti</label><select id="tmM"></select></div>
+          <div class="sep">:</div>
+          <div class="pick"><label>Secondi</label><select id="tmS"></select></div>
+        </div>
+        <div class="err" id="tmErr"></div>
+        <div class="btnrow">
+          <button id="tmStart" class="primary">Avvia</button>
+        </div>
+      </div>
+      <div id="tmRun" style="display:none">
+        <div class="bigtime" id="tmTime">00:00</div>
+        <div class="btnrow">
+          <button id="tmCancel" class="warn">Annulla</button>
+          <button id="tmPause" class="primary">Pausa</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="note">Strumenti online gratuiti: cronometro con giri e timer con conto alla rovescia.</p>
+</div>
+
+<script>
+"use strict";
+var $ = function (id) { return document.getElementById(id); };
+function vib(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
+function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+/* ===== Dati del trucco: stessa logica dell'app principale ===== */
+var SUITS = ["♠", "♥", "♣", "♦"];
+var VALUE_LABELS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+var DECKS = {
+  stebbins: ["3♣","6♥","9♠","Q♦","2♣","5♥","8♠","J♦","A♣","4♥","7♠","10♦","K♣","3♥","6♠","9♦","Q♣","2♥","5♠","8♦","J♣","A♥","4♠","7♦","10♣","K♥","3♠","6♦","9♣","Q♥","2♠","5♦","8♣","J♥","A♠","4♦","7♣","10♥","K♠","3♦","6♣","9♥","Q♠","2♦","5♣","8♥","J♠","A♦","4♣","7♥","10♠","K♦"],
+  mnemonica: ["4♣","2♥","7♦","3♣","4♥","6♦","A♠","5♥","9♠","2♠","Q♥","3♦","Q♣","8♥","6♠","5♠","9♥","K♣","2♦","J♥","3♠","8♠","6♥","10♣","5♦","K♦","2♣","3♥","8♦","5♣","K♠","J♦","8♣","10♠","K♥","J♣","7♠","10♥","A♦","4♠","7♥","4♦","A♣","9♣","J♠","Q♦","7♣","Q♠","10♦","6♣","A♥","9♦"]
+};
+function cardStr(c) { return VALUE_LABELS[c.v - 1] + c.s; }
+
+function load(key, fb) { try { var r = localStorage.getItem(key); return r === null ? fb : JSON.parse(r); } catch (e) { return fb; } }
+function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+
+/* Configurazione passata dal QR dell'app principale:
+   ?c=<valore 1-13><seme S|H|C|D>&d=<stebbins|mnemonica>&p=<1|0>
+   Viene salvata su questo telefono: se la pagina si riapre senza
+   parametri, valgono gli ultimi ricevuti. */
+var LETTER_SUIT = { S: "♠", H: "♥", C: "♣", D: "♦" };
+var cfg = load("compagna_cfg", { chosen: null, deck: "stebbins", prova: true });
+(function readParams() {
+  var q = new URLSearchParams(location.search);
+  var changed = false;
+  var c = q.get("c");
+  if (c) {
+    var m = /^(\d{1,2})([SHCD])$/.exec(c.toUpperCase());
+    if (m) { var v = parseInt(m[1], 10); if (v >= 1 && v <= 13) { cfg.chosen = { v: v, s: LETTER_SUIT[m[2]] }; changed = true; } }
+  }
+  var d = q.get("d");
+  if (d === "stebbins" || d === "mnemonica") { cfg.deck = d; changed = true; }
+  var p = q.get("p");
+  if (p === "1" || p === "0") { cfg.prova = (p === "1"); changed = true; }
+  if (changed) save("compagna_cfg", cfg);
+})();
+
+var last = load("compagna_last", null);   // ultima carta {v, s}
+var startCount = 0;
+function setLast(card) { last = card; save("compagna_last", card); startCount = 0; }
+function computePosition() {
+  if (!cfg.chosen || !last) return null;
+  var deck = DECKS[cfg.deck];
+  var ci = deck.indexOf(cardStr(cfg.chosen));
+  var li = deck.indexOf(cardStr(last));
+  if (ci < 0 || li < 0) return null;
+  var p = (ci - li + 52) % 52;
+  if (p === 0) p = 52;
+  return p;
+}
+
+/* ===== Schede ===== */
+function showTab(which) {
+  $("tabSw").classList.toggle("active", which === "sw");
+  $("tabTm").classList.toggle("active", which === "tm");
+  $("screen-sw").classList.toggle("active", which === "sw");
+  $("screen-tm").classList.toggle("active", which === "tm");
+}
+$("tabSw").addEventListener("click", function () { showTab("sw"); });
+$("tabTm").addEventListener("click", function () { showTab("tm"); });
+
+/* ===== Cronometro (stessa logica dell'app) ===== */
+var sw = { running: false, startTs: 0, elapsed: 0, laps: [], runTrial: false, raf: null };
+function swNow() { return sw.running ? sw.elapsed + (performance.now() - sw.startTs) : sw.elapsed; }
+function fmtSw(ms) {
+  var totalCs = Math.floor(ms / 10);
+  var cs = totalCs % 100;
+  var totalSec = Math.floor(totalCs / 100);
+  var sec = totalSec % 60;
+  var min = Math.floor(totalSec / 60);
+  return pad2(min) + ":" + pad2(sec) + "," + pad2(cs);
+}
+function renderSw() {
+  var total = swNow();
+  $("swTime").textContent = fmtSw(total);
+  var list = $("lapList");
+  list.innerHTML = "";
+  var sumPrev = 0, i;
+  for (i = 0; i < sw.laps.length; i++) sumPrev += sw.laps[i];
+  for (i = sw.laps.length - 1; i >= 0; i--) {
+    var row = document.createElement("div");
+    row.className = "lap-row";
+    row.innerHTML = '<span class="ln">' + (sw.runTrial ? "Giro" : "Giro " + (i + 1)) + "</span><span>" + fmtSw(sw.laps[i]) + "</span>";
+    list.appendChild(row);
+  }
+  if (total > 0 || sw.running) {
+    var cur = document.createElement("div");
+    cur.className = "lap-row";
+    cur.innerHTML = '<span class="ln">' + (sw.runTrial ? "Giro" : "Giro " + (sw.laps.length + 1)) + "</span><span>" + fmtSw(total - sumPrev) + "</span>";
+    list.appendChild(cur);
+  }
+  var left = $("swLeft"), right = $("swRight");
+  if (sw.running) {
+    left.textContent = "Giro"; left.disabled = false; left.className = "";
+    right.textContent = "Stop"; right.className = "warn"; right.disabled = false;
+  } else {
+    if (sw.elapsed > 0) { left.textContent = "Azzera"; left.disabled = false; }
+    else { left.textContent = "Giro"; left.disabled = true; }
+    left.className = "";
+    right.textContent = "Avvia"; right.className = "primary"; right.disabled = false;
+  }
+}
+function swTick() { renderSw(); if (sw.running) sw.raf = requestAnimationFrame(swTick); }
+$("swRight").addEventListener("click", function () {
+  if (sw.running) {
+    sw.elapsed = swNow();
+    sw.running = false;
+    if (sw.raf) cancelAnimationFrame(sw.raf);
+    if (!sw.runTrial && cfg.chosen && last) {
+      var pos = computePosition();
+      if (pos !== null) sw.elapsed = Math.floor(sw.elapsed / 1000) * 1000 + pos * 10;
+    }
+    renderSw();
+  } else {
+    if (sw.elapsed === 0) {
+      startCount++;
+      sw.runTrial = cfg.prova && startCount === 1;
+    }
+    sw.running = true;
+    sw.startTs = performance.now();
+    swTick();
+  }
+});
+$("swLeft").addEventListener("click", function () {
+  if (sw.running) {
+    var total = swNow(), sumPrev = 0;
+    sw.laps.forEach(function (l) { sumPrev += l; });
+    sw.laps.push(total - sumPrev);
+    renderSw();
+  } else if (sw.elapsed > 0) {
+    sw.elapsed = 0; sw.laps = []; sw.runTrial = false;
+    renderSw();
+  }
+});
+renderSw();
+
+/* ===== Timer (stessa codifica dell'app: 0 ore, minuti = valore,
+   secondi = codice seme; valori fuori codifica = errore) ===== */
+function fillSelect(el, max) {
+  for (var i = 0; i <= max; i++) {
+    var o = document.createElement("option");
+    o.value = i; o.textContent = pad2(i);
+    el.appendChild(o);
+  }
+}
+fillSelect($("tmH"), 23); fillSelect($("tmM"), 59); fillSelect($("tmS"), 59);
+
+var tm = { active: false, paused: false, endAt: 0, remainMs: 0, int: null };
+var SUIT_FROM_CODE = { 1: "♠", 2: "♥", 3: "♣", 4: "♦" };
+function fmtTimer(ms) {
+  var totalSec = Math.max(0, Math.ceil(ms / 1000));
+  var h = Math.floor(totalSec / 3600);
+  var m = Math.floor((totalSec % 3600) / 60);
+  var s = totalSec % 60;
+  if (h > 0) return pad2(h) + ":" + pad2(m) + ":" + pad2(s);
+  return pad2(m) + ":" + pad2(s);
+}
+function tmShowRun(show) {
+  $("tmPicker").style.display = show ? "none" : "block";
+  $("tmRun").style.display = show ? "block" : "none";
+}
+function tmRender() { $("tmTime").textContent = fmtTimer(tm.remainMs); }
+function tmStopInterval() { if (tm.int) { clearInterval(tm.int); tm.int = null; } }
+function tmTick() {
+  tm.remainMs = tm.endAt - Date.now();
+  if (tm.remainMs <= 0) {
+    tm.remainMs = 0;
+    tmRender();
+    tmStopInterval();
+    tm.active = false; tm.paused = false;
+    vib([200, 100, 200]);
+    tmShowRun(false);
+    return;
+  }
+  tmRender();
+}
+$("tmStart").addEventListener("click", function () {
+  var h = parseInt($("tmH").value, 10), m = parseInt($("tmM").value, 10), s = parseInt($("tmS").value, 10);
+  $("tmErr").textContent = "";
+  var valid = (h === 0 && m >= 1 && m <= 13 && s >= 1 && s <= 4);
+  if (!valid) {
+    vib(120);
+    $("tmErr").textContent = "Valori non validi: il timer non parte.";
+    return;
+  }
+  setLast({ v: m, s: SUIT_FROM_CODE[s] });
+  tm.active = true; tm.paused = false;
+  tm.remainMs = (h * 3600 + m * 60 + s) * 1000;
+  tm.endAt = Date.now() + tm.remainMs;
+  tmShowRun(true);
+  tmRender();
+  tmStopInterval();
+  tm.int = setInterval(tmTick, 200);
+});
+$("tmPause").addEventListener("click", function () {
+  if (!tm.active) return;
+  if (tm.paused) {
+    tm.paused = false;
+    tm.endAt = Date.now() + tm.remainMs;
+    tm.int = setInterval(tmTick, 200);
+    $("tmPause").textContent = "Pausa";
+  } else {
+    tm.paused = true;
+    tm.remainMs = Math.max(0, tm.endAt - Date.now());
+    tmStopInterval();
+    tmRender();
+    $("tmPause").textContent = "Riprendi";
+  }
+});
+$("tmCancel").addEventListener("click", function () {
+  tmStopInterval();
+  tm.active = false; tm.paused = false;
+  $("tmPause").textContent = "Pausa";
+  tmShowRun(false);
+});
+</script>
+</body>
+</html>
